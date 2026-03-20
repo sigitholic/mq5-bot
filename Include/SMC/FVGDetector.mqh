@@ -18,7 +18,7 @@ class CFVGDetector
 {
 private:
    string            m_symbol;
-   int               m_timeframe;
+   ENUM_TIMEFRAMES   m_timeframe;
    int               m_lookback;
    SFVG              m_fvgs[];
    int               m_fvgCount;
@@ -31,7 +31,7 @@ public:
                     ~CFVGDetector();
 
    void              SetSymbol(string symbol) { m_symbol = symbol; }
-   void              SetTimeframe(int tf) { m_timeframe = tf; }
+   void              SetTimeframe(ENUM_TIMEFRAMES tf) { m_timeframe = tf; }
    void              SetLookback(int bars) { m_lookback = bars; }
 
    int               Scan();

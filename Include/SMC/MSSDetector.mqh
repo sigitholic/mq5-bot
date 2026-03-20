@@ -18,7 +18,7 @@ class CMSSDetector
 {
 private:
    string            m_symbol;
-   int               m_timeframe;
+   ENUM_TIMEFRAMES   m_timeframe;
    int               m_lookback;
    int               m_swingStrength;   // Bars for swing detection
    SMSS              m_mss[];
@@ -37,7 +37,7 @@ public:
                     ~CMSSDetector();
 
    void              SetSymbol(string symbol) { m_symbol = symbol; }
-   void              SetTimeframe(int tf) { m_timeframe = tf; }
+   void              SetTimeframe(ENUM_TIMEFRAMES tf) { m_timeframe = tf; }
    void              SetLookback(int bars) { m_lookback = bars; }
    void              SetSwingStrength(int strength) { m_swingStrength = MathMax(1, strength); }
 

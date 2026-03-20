@@ -18,7 +18,7 @@ class COrderBlockDetector
 {
 private:
    string            m_symbol;
-   int               m_timeframe;
+   ENUM_TIMEFRAMES   m_timeframe;
    int               m_lookback;
    int               m_obStrength;      // Number of candles in OB
    SOrderBlock       m_obs[];
@@ -32,7 +32,7 @@ public:
                     ~COrderBlockDetector();
 
    void              SetSymbol(string symbol) { m_symbol = symbol; }
-   void              SetTimeframe(int tf) { m_timeframe = tf; }
+   void              SetTimeframe(ENUM_TIMEFRAMES tf) { m_timeframe = tf; }
    void              SetLookback(int bars) { m_lookback = bars; }
    void              SetOBStrength(int strength) { m_obStrength = MathMax(1, strength); }
 
@@ -107,7 +107,7 @@ int COrderBlockDetector::Scan()
 
    MqlRates rates[];
    ArraySetAsSeries(rates, true);
-   int copied = CopyRates(m_symbol, m_timeframe, 0, m_lookback + 5, rates);
+   int copied = CopyRates(m_symbol, (ENUM_TIMEFRAMES)m_timeframe, 0, m_lookback + 5, rates);
 
    if(copied < 4)
       return 0;

@@ -21,9 +21,9 @@ class CMTFAnalyzer
 {
 private:
    string            m_symbol;
-   int               m_tfHigher;         // H4
-   int               m_tfMedium;         // H1
-   int               m_tfLower;          // M15
+   ENUM_TIMEFRAMES   m_tfHigher;         // H4
+   ENUM_TIMEFRAMES   m_tfMedium;         // H1
+   ENUM_TIMEFRAMES   m_tfLower;          // M15
 
    CMSSDetector      m_mssH4;
    CMSSDetector      m_mssH1;

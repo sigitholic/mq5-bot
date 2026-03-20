@@ -20,7 +20,7 @@ class CRiskManager
 {
 private:
    string            m_symbol;
-   int               m_timeframe;
+   ENUM_TIMEFRAMES   m_timeframe;
    double            m_riskPercent;      // Risk per trade (default 1%)
    double            m_atrMultiplier;     // ATR multiplier for SL
    double            m_trailingActivationMult;  // ATR multiplier for trailing activation (2.5x)
@@ -41,7 +41,7 @@ public:
                     ~CRiskManager();
 
    void              SetSymbol(string symbol);
-   void              SetTimeframe(int tf) { m_timeframe = tf; }
+   void              SetTimeframe(ENUM_TIMEFRAMES tf) { m_timeframe = tf; }
    void              SetRiskPercent(double percent) { m_riskPercent = MathMax(0.01, MathMin(10.0, percent)); }
    void              SetATRMultiplier(double mult) { m_atrMultiplier = MathMax(0.5, mult); }
    void              SetTrailingActivationMult(double mult) { m_trailingActivationMult = MathMax(1.0, mult); }

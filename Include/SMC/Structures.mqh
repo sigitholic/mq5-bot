@@ -24,7 +24,7 @@ struct SFVG
    double            bottom;        // Bottom of FVG
    datetime          time;          // Time of formation
    ENUM_FVG_TYPE     type;          // Bullish or Bearish
-   int               timeframe;     // Timeframe of formation
+   ENUM_TIMEFRAMES   timeframe;     // Timeframe of formation
    bool              mitigated;     // Has FVG been filled
    int               barIndex;      // Bar index when formed
 };
@@ -46,7 +46,7 @@ struct SOrderBlock
    double            close;         // Close price
    datetime          time;          // Time of formation
    ENUM_OB_TYPE     type;          // Bullish or Bearish
-   int               timeframe;     // Timeframe
+   ENUM_TIMEFRAMES   timeframe;     // Timeframe
    bool              valid;         // Still valid (not mitigated)
    int               barIndex;      // Bar index
 };
@@ -65,7 +65,7 @@ struct SMSS
    double            breakLevel;    // Level where structure broke
    datetime          time;          // Time of MSS
    ENUM_MSS_TYPE    type;          // Bullish or Bearish
-   int               timeframe;     // Timeframe
+   ENUM_TIMEFRAMES   timeframe;     // Timeframe
    double            prevHigh;      // Previous swing high
    double            prevLow;       // Previous swing low
    int               barIndex;      // Bar index
@@ -86,7 +86,7 @@ struct SSwingPoint
    datetime          time;
    ENUM_SWING_TYPE  type;
    int               barIndex;
-   int               timeframe;
+   ENUM_TIMEFRAMES   timeframe;
 };
 
 #endif // __SMC_STRUCTURES_MQH__
