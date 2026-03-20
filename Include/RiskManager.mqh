@@ -23,6 +23,8 @@ private:
    int               m_timeframe;
    double            m_riskPercent;      // Risk per trade (default 1%)
    double            m_atrMultiplier;     // ATR multiplier for SL
+   double            m_trailingActivationMult;  // ATR multiplier for trailing activation (2.5x)
+   double            m_trailingDistanceMult;     // ATR multiplier for trail distance (2.0x)
    int               m_atrPeriod;
    double            m_maxLotSize;
    double            m_minLotSize;
@@ -42,6 +44,8 @@ public:
    void              SetTimeframe(int tf) { m_timeframe = tf; }
    void              SetRiskPercent(double percent) { m_riskPercent = MathMax(0.01, MathMin(10.0, percent)); }
    void              SetATRMultiplier(double mult) { m_atrMultiplier = MathMax(0.5, mult); }
+   void              SetTrailingActivationMult(double mult) { m_trailingActivationMult = MathMax(1.0, mult); }
+   void              SetTrailingDistanceMult(double mult) { m_trailingDistanceMult = MathMax(0.5, mult); }
    void              SetATRPeriod(int period) { m_atrPeriod = MathMax(5, period); }
    void              SetMaxLotSize(double lots) { m_maxLotSize = lots; }
    void              SetMinLotSize(double lots) { m_minLotSize = lots; }
@@ -56,6 +60,9 @@ public:
    double            GetATRStopDistance();
    double            GetStopLossBuy(double entryPrice);
    double            GetStopLossSell(double entryPrice);
+
+   // Trailing stop (activation 2.5x ATR, trail 2.0x ATR)
+   void              UpdateTrailingStops(int magicNumber);
 
    // Validation
    bool              CanOpenTrade();
@@ -72,6 +79,8 @@ CRiskManager::CRiskManager()
    m_timeframe = PERIOD_H1;
    m_riskPercent = 1.0;
    m_atrMultiplier = 2.0;
+   m_trailingActivationMult = 2.5;
+   m_trailingDistanceMult = 2.0;
    m_atrPeriod = 14;
    m_maxLotSize = 10.0;
    m_minLotSize = 0.01;
@@ -167,6 +176,66 @@ double CRiskManager::GetStopLossSell(double entryPrice)
    double atrDist = GetATRStopDistance();
    double sl = entryPrice + atrDist;
    return NormalizeDouble(sl, m_symbolInfo.Digits());
+}
+
+//+------------------------------------------------------------------+
+//| Update trailing stops for open positions (activation 2.5x, trail 2.0x ATR) |
+//+------------------------------------------------------------------+
+void CRiskManager::UpdateTrailingStops(int magicNumber)
+{
+   double atr = GetATR();
+   if(atr <= 0)
+      return;
+
+   double activationDist = atr * m_trailingActivationMult;
+   double trailDist = atr * m_trailingDistanceMult;
+   int digits = (int)m_symbolInfo.Digits();
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      if(!m_positionInfo.SelectByIndex(i))
+         continue;
+      if(m_positionInfo.Symbol() != m_symbol || m_positionInfo.Magic() != magicNumber)
+         continue;
+
+      double openPrice = m_positionInfo.PriceOpen();
+      double currentSL = m_positionInfo.StopLoss();
+      ulong ticket = m_positionInfo.Ticket();
+      ENUM_POSITION_TYPE posType = m_positionInfo.PositionType();
+
+      if(posType == POSITION_TYPE_BUY)
+      {
+         double bid = SymbolInfoDouble(m_symbol, SYMBOL_BID);
+         if(bid < openPrice + activationDist)
+            continue;  // Not yet in profit enough to activate trailing
+
+         double newSL = NormalizeDouble(bid - trailDist, digits);
+         if(newSL <= openPrice || newSL <= currentSL)
+            continue;  // Don't move SL below entry or backwards
+
+         if(currentSL > 0 && newSL <= currentSL + m_symbolInfo.Point())
+            continue;  // No meaningful improvement
+
+         if(m_trade.PositionModify(ticket, newSL, 0))
+            Print("Trailing SL updated BUY ", m_symbol, " ticket ", ticket, " new SL ", newSL);
+      }
+      else if(posType == POSITION_TYPE_SELL)
+      {
+         double ask = SymbolInfoDouble(m_symbol, SYMBOL_ASK);
+         if(ask > openPrice - activationDist)
+            continue;  // Not yet in profit enough to activate trailing
+
+         double newSL = NormalizeDouble(ask + trailDist, digits);
+         if(currentSL > 0 && newSL >= currentSL)
+            continue;  // Don't move SL backwards (for sell, lower is better)
+
+         if(currentSL > 0 && newSL >= currentSL - m_symbolInfo.Point())
+            continue;  // No meaningful improvement
+
+         if(m_trade.PositionModify(ticket, newSL, 0))
+            Print("Trailing SL updated SELL ", m_symbol, " ticket ", ticket, " new SL ", newSL);
+      }
+   }
 }
 
 //+------------------------------------------------------------------+
