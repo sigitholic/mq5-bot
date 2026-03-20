@@ -25,6 +25,8 @@ input bool     InpTradeXAUUSD     = true;          // Trade XAUUSD
 input group "=== Risk Management ==="
 input double   InpRiskPercent     = 1.0;           // Risk Per Trade (%)
 input double   InpATRMultiplier   = 2.0;           // ATR Multiplier for SL
+input double   InpTrailingActivation = 2.5;       // Trailing Stop Activation (x ATR)
+input double   InpTrailingDistance   = 2.0;       // Trailing Stop Distance (x ATR)
 input int      InpATRPeriod       = 14;            // ATR Period
 input double   InpMaxLotSize      = 1.0;           // Max Lot Size
 input int      InpMaxPositions    = 2;             // Max Open Positions (per symbol)
@@ -38,6 +40,7 @@ input int      InpMagicNumber     = 123456;        // Magic Number
 input group "=== Trade Filters ==="
 input int      InpMinBarsBetween  = 3;             // Min Bars Between Trades
 input bool     InpTradeNewBar     = true;          // Trade on New Bar Only
+input bool     InpNextCandleEntry = true;          // Enter at Next Candle Open (not mid-candle)
 
 //+------------------------------------------------------------------+
 //| Global Variables                                                 |
@@ -52,6 +55,11 @@ datetime       g_lastBarTimeBTC = 0;
 datetime       g_lastBarTimeXAU = 0;
 datetime       g_lastTradeTimeBTC = 0;
 datetime       g_lastTradeTimeXAU = 0;
+// Next candle entry: pending signals from previous bar
+datetime       g_pendingSignalBarBTC = 0;
+int            g_pendingSignalTypeBTC = 0;  // 0=none, 1=buy, 2=sell
+datetime       g_pendingSignalBarXAU = 0;
+int            g_pendingSignalTypeXAU = 0;
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                    |
@@ -69,6 +77,8 @@ int OnInit()
       g_riskBTC.SetTimeframe(PERIOD_M15);
       g_riskBTC.SetRiskPercent(InpRiskPercent);
       g_riskBTC.SetATRMultiplier(InpATRMultiplier);
+      g_riskBTC.SetTrailingActivationMult(InpTrailingActivation);
+      g_riskBTC.SetTrailingDistanceMult(InpTrailingDistance);
       g_riskBTC.SetATRPeriod(InpATRPeriod);
       g_riskBTC.SetMaxLotSize(InpMaxLotSize);
       if(!g_riskBTC.Init())
@@ -86,6 +96,8 @@ int OnInit()
       g_riskXAU.SetTimeframe(PERIOD_M15);
       g_riskXAU.SetRiskPercent(InpRiskPercent);
       g_riskXAU.SetATRMultiplier(InpATRMultiplier);
+      g_riskXAU.SetTrailingActivationMult(InpTrailingActivation);
+      g_riskXAU.SetTrailingDistanceMult(InpTrailingDistance);
       g_riskXAU.SetATRPeriod(InpATRPeriod);
       g_riskXAU.SetMaxLotSize(InpMaxLotSize);
       if(!g_riskXAU.Init())
@@ -113,24 +125,33 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   // Update trailing stops on every tick
    if(InpTradeBTCUSD)
-      ProcessSymbol(InpSymbol1, g_riskBTC, g_mtfBTC, g_lastBarTimeBTC, g_lastTradeTimeBTC);
-
+      g_riskBTC.UpdateTrailingStops(InpMagicNumber);
    if(InpTradeXAUUSD)
-      ProcessSymbol(InpSymbol2, g_riskXAU, g_mtfXAU, g_lastBarTimeXAU, g_lastTradeTimeXAU);
+      g_riskXAU.UpdateTrailingStops(InpMagicNumber);
+
+   if(InpTradeBTCUSD)
+      ProcessSymbol(InpSymbol1, g_riskBTC, g_mtfBTC, g_lastBarTimeBTC, g_lastTradeTimeBTC,
+                    g_pendingSignalBarBTC, g_pendingSignalTypeBTC);
+   if(InpTradeXAUUSD)
+      ProcessSymbol(InpSymbol2, g_riskXAU, g_mtfXAU, g_lastBarTimeXAU, g_lastTradeTimeXAU,
+                    g_pendingSignalBarXAU, g_pendingSignalTypeXAU);
 }
 
 //+------------------------------------------------------------------+
 //| Process trading logic for a symbol                                 |
 //+------------------------------------------------------------------+
 void ProcessSymbol(string symbol, CRiskManager &riskMgr, CMTFAnalyzer &mtfAnalyzer,
-                   datetime &lastBarTime, datetime &lastTradeTime)
+                   datetime &lastBarTime, datetime &lastTradeTime,
+                   datetime &pendingSignalBar, int &pendingSignalType)
 {
-   // New bar filter
    datetime currentBarTime = iTime(symbol, PERIOD_M15, 0);
-   if(InpTradeNewBar && currentBarTime == lastBarTime)
+   bool isNewBar = (currentBarTime != lastBarTime);
+
+   // New bar filter: skip mid-candle if TradeNewBar is on
+   if(InpTradeNewBar && !isNewBar)
       return;
-   lastBarTime = currentBarTime;
 
    // Check max positions
    if(CountPositions(symbol) >= InpMaxPositions)
@@ -144,12 +165,33 @@ void ProcessSymbol(string symbol, CRiskManager &riskMgr, CMTFAnalyzer &mtfAnalyz
          return;
    }
 
-   // Run MTF analysis
-   mtfAnalyzer.Analyze();
-
    // Check risk
    if(!riskMgr.CanOpenTrade())
       return;
+
+   // --- Next Candle Entry: Execute pending signal at open of new bar ---
+   if(InpNextCandleEntry && isNewBar && pendingSignalType != 0 && pendingSignalBar == lastBarTime)
+   {
+      double openPrice = iOpen(symbol, PERIOD_M15, 0);
+      if(pendingSignalType == 1)
+      {
+         if(OpenBuyAtPrice(symbol, riskMgr, openPrice))
+            lastTradeTime = TimeCurrent();
+      }
+      else if(pendingSignalType == 2)
+      {
+         if(OpenSellAtPrice(symbol, riskMgr, openPrice))
+            lastTradeTime = TimeCurrent();
+      }
+      // Clear pending after attempt (success or fail) to avoid stale signals
+      pendingSignalType = 0;
+      pendingSignalBar = 0;
+   }
+
+   lastBarTime = currentBarTime;
+
+   // Run MTF analysis
+   mtfAnalyzer.Analyze();
 
    double price = SymbolInfoDouble(symbol, SYMBOL_BID);
    double zoneHigh, zoneLow;
@@ -163,8 +205,15 @@ void ProcessSymbol(string symbol, CRiskManager &riskMgr, CMTFAnalyzer &mtfAnalyz
       {
          if(!hasEntryZone || (price >= zoneLow && price <= zoneHigh))
          {
-            if(OpenBuy(symbol, riskMgr))
+            if(InpNextCandleEntry)
+            {
+               pendingSignalType = 1;
+               pendingSignalBar = currentBarTime;
+            }
+            else if(OpenBuy(symbol, riskMgr))
+            {
                lastTradeTime = TimeCurrent();
+            }
          }
       }
    }
@@ -178,21 +227,36 @@ void ProcessSymbol(string symbol, CRiskManager &riskMgr, CMTFAnalyzer &mtfAnalyz
       {
          if(!hasEntryZone || (price >= zoneLow && price <= zoneHigh))
          {
-            if(OpenSell(symbol, riskMgr))
+            if(InpNextCandleEntry)
+            {
+               pendingSignalType = 2;
+               pendingSignalBar = currentBarTime;
+            }
+            else if(OpenSell(symbol, riskMgr))
+            {
                lastTradeTime = TimeCurrent();
+            }
          }
       }
    }
 }
 
 //+------------------------------------------------------------------+
-//| Open BUY position                                                  |
+//| Open BUY position (at current ask)                                 |
 //+------------------------------------------------------------------+
 bool OpenBuy(string symbol, CRiskManager &riskMgr)
 {
    double price = SymbolInfoDouble(symbol, SYMBOL_ASK);
-   double sl = riskMgr.GetStopLossBuy(price);
-   double lots = riskMgr.CalculateLotSizeByRisk(price, sl);
+   return OpenBuyAtPrice(symbol, riskMgr, price);
+}
+
+//+------------------------------------------------------------------+
+//| Open BUY at specified price (for next candle entry)                |
+//+------------------------------------------------------------------+
+bool OpenBuyAtPrice(string symbol, CRiskManager &riskMgr, double entryPrice)
+{
+   double sl = riskMgr.GetStopLossBuy(entryPrice);
+   double lots = riskMgr.CalculateLotSizeByRisk(entryPrice, sl);
 
    if(lots < SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN))
    {
@@ -200,9 +264,9 @@ bool OpenBuy(string symbol, CRiskManager &riskMgr)
       return false;
    }
 
-   if(g_trade.Buy(lots, symbol, price, sl, 0, "SMC Buy"))
+   if(g_trade.Buy(lots, symbol, entryPrice, sl, 0, "SMC Buy"))
    {
-      Print("BUY opened: ", symbol, " Lots: ", lots, " SL: ", sl);
+      Print("BUY opened: ", symbol, " Lots: ", lots, " Entry: ", entryPrice, " SL: ", sl);
       return true;
    }
    Print("BUY failed: ", symbol, " Error: ", GetLastError());
@@ -210,13 +274,21 @@ bool OpenBuy(string symbol, CRiskManager &riskMgr)
 }
 
 //+------------------------------------------------------------------+
-//| Open SELL position                                                 |
+//| Open SELL position (at current bid)                                |
 //+------------------------------------------------------------------+
 bool OpenSell(string symbol, CRiskManager &riskMgr)
 {
    double price = SymbolInfoDouble(symbol, SYMBOL_BID);
-   double sl = riskMgr.GetStopLossSell(price);
-   double lots = riskMgr.CalculateLotSizeByRisk(price, sl);
+   return OpenSellAtPrice(symbol, riskMgr, price);
+}
+
+//+------------------------------------------------------------------+
+//| Open SELL at specified price (for next candle entry)               |
+//+------------------------------------------------------------------+
+bool OpenSellAtPrice(string symbol, CRiskManager &riskMgr, double entryPrice)
+{
+   double sl = riskMgr.GetStopLossSell(entryPrice);
+   double lots = riskMgr.CalculateLotSizeByRisk(entryPrice, sl);
 
    if(lots < SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN))
    {
@@ -224,9 +296,9 @@ bool OpenSell(string symbol, CRiskManager &riskMgr)
       return false;
    }
 
-   if(g_trade.Sell(lots, symbol, price, sl, 0, "SMC Sell"))
+   if(g_trade.Sell(lots, symbol, entryPrice, sl, 0, "SMC Sell"))
    {
-      Print("SELL opened: ", symbol, " Lots: ", lots, " SL: ", sl);
+      Print("SELL opened: ", symbol, " Lots: ", lots, " Entry: ", entryPrice, " SL: ", sl);
       return true;
    }
    Print("SELL failed: ", symbol, " Error: ", GetLastError());
